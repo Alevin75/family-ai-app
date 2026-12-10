@@ -377,6 +377,27 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// ---------- Мобильный вьюпорт (Safari/Chrome): высота с учётом клавиатуры ----------
+function syncAppHeight() {
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
+  if (h) document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', syncAppHeight);
+  window.visualViewport.addEventListener('scroll', syncAppHeight);
+}
+window.addEventListener('resize', syncAppHeight);
+window.addEventListener('orientationchange', () => setTimeout(syncAppHeight, 200));
+syncAppHeight();
+
+msgInput.addEventListener('focus', () => {
+  setTimeout(() => {
+    syncAppHeight();
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }, 300);
+});
+
 // ---------- boot ----------
 (async () => {
   renderWho();
