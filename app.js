@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=7';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=8';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -551,18 +551,40 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// ---------- Мобильный вьюпорт (Safari/Chrome): высота с учётом клавиатуры ----------
+// ---------- Мобильный вьюпорт (Safari/Chrome): высота И смещение с учётом клавиатуры ----------
+// iOS Safari при открытии клавиатуры уменьшает visualViewport.height и ещё
+// прокручивает сам visualViewport (offsetTop > 0). Если учесть только высоту,
+// весь экран «улетает» вверх при нажатии на поле ввода — поэтому пишем и --app-top.
 function syncAppHeight() {
   const vv = window.visualViewport;
   const h = vv ? vv.height : window.innerHeight;
+  const top = vv ? vv.offsetTop : 0;
   if (h) document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+  document.documentElement.style.setProperty('--app-top', Math.round(top || 0) + 'px');
+  // Клавиатура открыта: верх экрана уже не край телефона, «вырез» учитывать не надо.
+  const kb = vv ? (window.innerHeight - vv.height) > 120 : false;
+  document.documentElement.classList.toggle('kb-open', kb);
 }
+
+// После открытия клавиатуры держим последнее сообщение на виду, но только если
+// человек и так был внизу (иначе он читает старые сообщения — не мешаем).
+function keepBottom() {
+  if (appView.classList.contains('hidden') || !appView.classList.contains('chat-open')) return;
+  const near = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 140;
+  if (near) messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function onViewportChange() {
+  syncAppHeight();
+  keepBottom();
+}
+
 if (window.visualViewport) {
-  window.visualViewport.addEventListener('resize', syncAppHeight);
-  window.visualViewport.addEventListener('scroll', syncAppHeight);
+  window.visualViewport.addEventListener('resize', onViewportChange);
+  window.visualViewport.addEventListener('scroll', onViewportChange);
 }
-window.addEventListener('resize', syncAppHeight);
-window.addEventListener('orientationchange', () => setTimeout(syncAppHeight, 200));
+window.addEventListener('resize', onViewportChange);
+window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 200));
 syncAppHeight();
 
 msgInput.addEventListener('focus', () => {

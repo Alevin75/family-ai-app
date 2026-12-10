@@ -31,9 +31,17 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Высота под мобильные браузеры: --app-h ставит JS из visualViewport
-   (учитывает клавиатуру), иначе 100dvh. */
+/* Высота под мобильные браузеры: --app-h и --app-top ставит JS из visualViewport
+   (учитывают клавиатуру), иначе 100dvh и 0.
+   ВАЖНО (iOS Safari): при открытии клавиатуры уменьшается visualViewport.height
+   И прокручивается сам visualViewport (offsetTop > 0). Если учесть только высоту,
+   экран «улетает» вверх — поэтому оболочка жёстко приклеена к видимой области
+   через position: fixed + top: --app-top. */
 body {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--app-top, 0px);
   height: var(--app-h, 100dvh);
   overflow: hidden;
   overscroll-behavior: none;
@@ -315,7 +323,10 @@ button { font: inherit; cursor: pointer; }
 /* ---------- Окно создания диалога ---------- */
 .modal {
   position: fixed;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: var(--app-top, 0px);
+  height: var(--app-h, 100dvh);
   background: rgba(16, 18, 14, .45);
   display: grid;
   place-items: center;
@@ -362,6 +373,10 @@ button { font: inherit; cursor: pointer; }
 @media (display-mode: standalone) {
   .new-chat-btn { margin-bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- Клавиатура открыта (ставит JS): верх экрана — не край телефона ---------- */
+html.kb-open .chat-head { padding-top: 10px; }
+html.kb-open .side-head { padding-top: 10px; }
 
 /* ---------- Строка состояния связи ---------- */
 .net {
