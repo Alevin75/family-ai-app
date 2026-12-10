@@ -1,7 +1,17 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=6';
 
-const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false,
+    // iOS Safari: штатный Web Locks API (navigator.locks) иногда «зависает»,
+    // и signInWithPassword никогда не завершается. Простой запуск без блокировок
+    // надёжнее на телефоне.
+    lock: async (_name, _acquireTimeout, fn) => fn(),
+  },
+});
 const $ = (s) => document.querySelector(s);
 const MEDIA_BUCKET = 'chat-media';
 
@@ -67,19 +77,81 @@ function renderWho() {
   }
 }
 
+function withTimeout(promise, ms, message) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms)),
+  ]);
+}
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+// Мобильные сети (мобильный интернет, Wi-Fi с плохим сигналом, Cloudflare)
+// часто рвут соединение с Supabase на первом запросе. Поэтому любую сетевую
+// операцию повторяем 3 раза с нарастающей паузой, а не «вешаемся».
+function isNetErr(err) {
+  if (!err) return false;
+  if (err.name === 'AbortError' || err.name === 'TypeError') return true;
+  const m = String((err && (err.message || err.error_description)) || err);
+  return /fetch|network|networkerror|timeout|timed out|aborted|failed to load|load failed|err_|превышено/i.test(m);
+}
+
+async function q(fn, tries = 3) {
+  let lastErr = null;
+  for (let i = 1; i <= tries; i++) {
+    try {
+      const res = await withTimeout(Promise.resolve().then(fn), 15000, 'превышено время ожидания');
+      if (res && res.error && isNetErr(res.error)) lastErr = res.error;
+      else return res;
+    } catch (e) { lastErr = e; }
+    if (i < tries) await sleep(600 * i);
+  }
+  throw lastErr || new Error('сеть недоступна');
+}
+
+const LOGIN_TRIES = 3;
+const LOGIN_TIMEOUT = 12000;
+
 async function enterAs(m, btn) {
   authMsg.textContent = '';
+  const label = btn ? btn.querySelector('.who-nm') : null;
+  const prev = label ? label.textContent : '';
   if (btn) { btn.disabled = true; btn.classList.add('busy'); }
   try {
-    const { data, error } = await sb.auth.signInWithPassword({ email: m.email, password: m.password });
-    if (error) throw error;
+    let session = null;
+    let lastErr = null;
+    for (let i = 1; i <= LOGIN_TRIES; i++) {
+      if (label) label.textContent = i === 1 ? 'Вхожу…' : 'Ещё раз…';
+      if (i > 1) {
+        authMsg.style.color = 'var(--muted)';
+        authMsg.textContent = 'Связь нестабильна, пробую ещё раз (' + i + '/' + LOGIN_TRIES + ')…';
+      }
+      try {
+        const res = await withTimeout(
+          sb.auth.signInWithPassword({ email: m.email, password: m.password }),
+          LOGIN_TIMEOUT,
+          'сервер не ответил'
+        );
+        if (res.error) throw res.error;
+        if (!res.data || !res.data.session) throw new Error('не удалось получить сессию');
+        session = res.data.session;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (i < LOGIN_TRIES) await sleep(700 * i);
+      }
+    }
+    if (!session) throw lastErr || new Error('нет связи');
     try { localStorage.setItem('family_member', m.name); } catch (e) {}
-    if (data && data.session) await start(data.session);
+    authMsg.textContent = '';
+    await start(session);
   } catch (err) {
+    const hint = navigator.onLine === false ? ' Похоже, нет интернета.' : '';
     authMsg.style.color = 'var(--danger)';
-    authMsg.textContent = 'Не удалось войти: ' + (err.message || err);
+    authMsg.textContent = 'Не удалось войти: ' + (err.message || err) + '.' + hint + ' Нажмите своё имя ещё раз.';
   } finally {
     if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
+    if (label) label.textContent = prev;
   }
 }
 
@@ -128,10 +200,13 @@ async function start(session) {
   me = session.user;
   authView.classList.add('hidden');
   appView.classList.remove('hidden');
-  await loadProfiles();
+  // Сначала показываем экран, данные подгружаем следом — чтобы медленная
+  // сеть не выглядела как «зависло».
+  meNameEl.textContent = (me.user_metadata && me.user_metadata.display_name) || me.email;
+  try { await loadProfiles(); } catch (e) { console.warn('profiles', e); }
   meNameEl.textContent = profiles[me.id] || me.email;
-  subscribeProfiles();
-  await loadChats();
+  try { subscribeProfiles(); } catch (e) { console.warn('realtime', e); }
+  try { await loadChats(); } catch (e) { console.warn('chats', e); }
 }
 
 function stop() {
@@ -156,7 +231,7 @@ function stop() {
 
 // ---------- profiles ----------
 async function loadProfiles() {
-  const { data, error } = await sb.from('profiles').select('id,display_name');
+  const { data, error } = await q(() => sb.from('profiles').select('id,display_name'));
   if (error) { console.warn(error); return; }
   profiles = {};
   for (const p of data) profiles[p.id] = p.display_name;
@@ -174,8 +249,18 @@ function subscribeProfiles() {
 
 // ---------- chats ----------
 async function loadChats() {
-  const { data, error } = await sb.from('chats').select('id,title,kind,created_at').order('created_at');
-  if (error) { console.warn(error); return; }
+  let data = [], error = null;
+  try {
+    const res = await q(() => sb.from('chats').select('id,title,kind,created_at').order('created_at'));
+    data = res.data || []; error = res.error;
+  } catch (e) { error = e; }
+  if (error) {
+    console.warn(error);
+    chatListEl.innerHTML = '<div class="chat-item"><span class="t muted">Не удалось загрузить диалоги. Нажмите, чтобы повторить.</span></div>';
+    const retryEl = chatListEl.querySelector('.chat-item');
+    if (retryEl) retryEl.addEventListener('click', () => { loadChats(); });
+    return;
+  }
   chatListEl.innerHTML = '';
   if (!data.length) {
     chatListEl.innerHTML = '<div class="chat-item"><span class="t muted">Диалогов пока нет</span></div>';
@@ -237,11 +322,15 @@ async function openChat(chat) {
 
   if (channel) { sb.removeChannel(channel); channel = null; }
 
-  const { data, error } = await sb.from('messages')
-    .select('id,chat_id,sender_id,kind,body,attachment_path,attachment_meta,created_at')
-    .eq('chat_id', chat.id)
-    .order('created_at', { ascending: false })
-    .limit(PAGE);
+  let data = [], error = null;
+  try {
+    const res = await q(() => sb.from('messages')
+      .select('id,chat_id,sender_id,kind,body,attachment_path,attachment_meta,created_at')
+      .eq('chat_id', chat.id)
+      .order('created_at', { ascending: false })
+      .limit(PAGE));
+    data = res.data || []; error = res.error;
+  } catch (e) { error = e; }
   if (error) console.warn(error);
   messagesCache = (data || []).slice().reverse();
   hasMore = (data || []).length === PAGE;
@@ -308,12 +397,16 @@ function loadMoreBtn() {
 async function loadEarlier() {
   if (!currentChat || !messagesCache.length) return;
   const oldest = messagesCache[0].created_at;
-  const { data, error } = await sb.from('messages')
-    .select('id,chat_id,sender_id,kind,body,attachment_path,attachment_meta,created_at')
-    .eq('chat_id', currentChat.id)
-    .lt('created_at', oldest)
-    .order('created_at', { ascending: false })
-    .limit(PAGE_MORE);
+  let data = [], error = null;
+  try {
+    const res = await q(() => sb.from('messages')
+      .select('id,chat_id,sender_id,kind,body,attachment_path,attachment_meta,created_at')
+      .eq('chat_id', currentChat.id)
+      .lt('created_at', oldest)
+      .order('created_at', { ascending: false })
+      .limit(PAGE_MORE));
+    data = res.data || []; error = res.error;
+  } catch (e) { error = e; }
   if (error) { console.warn(error); return; }
   const older = (data || []).slice().reverse();
   hasMore = (data || []).length === PAGE_MORE;
@@ -411,8 +504,24 @@ $('#btn-back').addEventListener('click', () => appView.classList.remove('chat-op
 
 // ---------- PWA ----------
 if ('serviceWorker' in navigator) {
+  // Если на телефоне остался старый кэш приложения — после обновления
+  // сервис-воркера один раз перезагружаем страницу, чтобы подхватились
+  // свежие app.js/styles.css.
+  const hadController = !!navigator.serviceWorker.controller;
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swReloaded) return;
+    swReloaded = true;
+    try {
+      if (sessionStorage.getItem('family_sw_reload')) return;
+      sessionStorage.setItem('family_sw_reload', '1');
+    } catch (e) {}
+    window.location.reload();
+  });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW:', e));
+    navigator.serviceWorker.register('sw.js')
+      .then((reg) => { try { reg.update(); } catch (e) {} })
+      .catch((e) => console.warn('SW:', e));
   });
 }
 
@@ -438,11 +547,63 @@ msgInput.addEventListener('focus', () => {
 });
 
 // ---------- boot ----------
+window.addEventListener('unhandledrejection', (e) => {
+  const r = e.reason;
+  const msg = (r && (r.message || r.error_description)) || String(r || 'неизвестная ошибка');
+  console.warn('unhandled', r);
+  if (authView && !authView.classList.contains('hidden')) {
+    authMsg.style.color = 'var(--danger)';
+    authMsg.textContent = 'Ошибка: ' + msg;
+  }
+});
+
+// ---------- Проверка связи с сервером (видно прямо на экране входа) ----------
+function netSay(text, bad, retry) {
+  document.querySelectorAll('#net-status').forEach((el) => {
+    el.textContent = text || '';
+    el.style.color = bad ? 'var(--danger)' : 'var(--muted)';
+    if (retry) {
+      el.style.cursor = 'pointer';
+      el.style.textDecoration = 'underline';
+      el.onclick = () => { el.onclick = null; checkConnection(); };
+    } else {
+      el.style.cursor = '';
+      el.style.textDecoration = '';
+      el.onclick = null;
+    }
+  });
+}
+
+async function checkConnection() {
+  netSay('Проверяю связь с сервером…');
+  const t0 = Date.now();
+  try {
+    const c = new AbortController();
+    const to = setTimeout(() => c.abort(), 9000);
+    const r = await fetch(SUPABASE_URL + '/auth/v1/health', {
+      signal: c.signal, cache: 'no-store', headers: { apikey: SUPABASE_ANON_KEY },
+    });
+    clearTimeout(to);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    netSay('Связь с сервером: есть ✓');
+    setTimeout(() => { document.querySelectorAll('#net-status').forEach((el) => { if (el.textContent.indexOf('есть') >= 0) netSay(''); }); }, 2500);
+    return true;
+  } catch (e) {
+    const secs = Math.round((Date.now() - t0) / 1000);
+    const why = (e && (e.name && e.name !== 'Error' ? e.name : e.message)) || 'ошибка';
+    netSay('Нет связи с сервером: ' + why + ' (' + secs + ' с). Проверьте интернет и нажмите здесь, чтобы повторить.', true, true);
+    return false;
+  }
+}
+
 (async () => {
   renderWho();
-  const { data } = await sb.auth.getSession();
-  if (data.session) await start(data.session);
   sb.auth.onAuthStateChange((_e, session) => {
     if (session) start(session); else stop();
   });
+  checkConnection();
+  try {
+    const { data } = await withTimeout(sb.auth.getSession(), 8000, 'сессия не загрузилась');
+    if (data && data.session) await start(data.session);
+  } catch (e) { console.warn('session', e); }
 })();
