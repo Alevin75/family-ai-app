@@ -2,3 +2,10 @@
 // anon key is public by design (Supabase RLS protects the data)
 export const SUPABASE_URL = 'https://ujgospklmuwyavqvxnep.supabase.co';
 export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVqZ29zcGtsbXV3eWF2cXZ4bmVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk1NjQzMzMsImV4cCI6MjEwNTE0MDMzM30.h_ww1fgDQXske37S8nlEN-teonrlsw9eJ_mYKwlS_y8';
+// Family members: tap your name to enter. No password typing.
+export const MEMBERS = [
+  { name: 'Саша', email: 'sasha@family.local', password: 'Sasha!Family2026' },
+  { name: 'Татьяна', email: 'tatyana@family.local', password: 'Tatyana!Family2026' },
+  { name: 'Анна', email: 'anna@family.local', password: 'Anna!Family2026' },
+  { name: 'Денис', email: 'denis@family.local', password: 'Denis!Family2026' },
+];

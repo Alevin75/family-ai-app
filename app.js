@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = (s) => document.querySelector(s);
@@ -9,9 +9,10 @@ const authView = $('#auth-view');
 const appView = $('#app-view');
 const authForm = $('#auth-form');
 const authMsg = $('#auth-msg');
-const btnToggle = $('#btn-toggle');
 const btnSubmit = $('#btn-submit');
-const displayName = $('#displayName');
+const whoList = $('#who-list');
+const btnManual = $('#btn-manual');
+const btnPick = $('#btn-pick');
 const chatListEl = $('#chat-list');
 const messagesEl = $('#messages');
 const chatTitleEl = $('#chat-title');
@@ -30,7 +31,9 @@ let currentChat = null;
 let channel = null;
 let profileChannel = null;
 let messagesCache = [];
-let mode = 'login';
+let hasMore = false;
+const PAGE = 300;
+const PAGE_MORE = 200;
 
 // ---------- helpers ----------
 function esc(s) {
@@ -50,17 +53,38 @@ function uuid() {
 function publicUrl(path) {
   return SUPABASE_URL + '/storage/v1/object/public/' + MEDIA_BUCKET + '/' + path;
 }
-function setAuthMode(m) {
-  mode = m;
-  displayName.classList.toggle('hidden', m !== 'signup');
-  btnSubmit.textContent = m === 'signup' ? 'Зарегистрироваться' : 'Войти';
-  btnToggle.textContent = m === 'signup' ? 'У меня уже есть аккаунт' : 'Зарегистрироваться';
-  $('#auth-sub').textContent = m === 'signup' ? 'Создание аккаунта' : 'Вход в личный кабинет';
-  authMsg.textContent = '';
+// ---------- auth: вход в один тап (без паролей) ----------
+function renderWho() {
+  whoList.innerHTML = '';
+  for (const m of MEMBERS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'who-btn';
+    b.innerHTML = '<span class="who-av">' + esc((m.name || '?').trim().charAt(0)) + '</span>' +
+                  '<span class="who-nm">' + esc(m.name) + '</span>';
+    b.addEventListener('click', () => enterAs(m, b));
+    whoList.appendChild(b);
+  }
 }
 
-// ---------- auth ----------
-btnToggle.addEventListener('click', () => setAuthMode(mode === 'login' ? 'signup' : 'login'));
+async function enterAs(m, btn) {
+  authMsg.textContent = '';
+  if (btn) { btn.disabled = true; btn.classList.add('busy'); }
+  try {
+    const { data, error } = await sb.auth.signInWithPassword({ email: m.email, password: m.password });
+    if (error) throw error;
+    try { localStorage.setItem('family_member', m.name); } catch (e) {}
+    if (data && data.session) await start(data.session);
+  } catch (err) {
+    authMsg.style.color = 'var(--danger)';
+    authMsg.textContent = 'Не удалось войти: ' + (err.message || err);
+  } finally {
+    if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
+  }
+}
+
+btnManual.addEventListener('click', () => { $('#pick-card').classList.add('hidden'); authForm.classList.remove('hidden'); });
+btnPick.addEventListener('click', () => { authForm.classList.add('hidden'); $('#pick-card').classList.remove('hidden'); });
 
 authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -69,17 +93,8 @@ authForm.addEventListener('submit', async (e) => {
   const password = $('#password').value;
   btnSubmit.disabled = true;
   try {
-    if (mode === 'signup') {
-      const name = displayName.value.trim() || email.split('@')[0];
-      const { error } = await sb.auth.signUp({ email, password, options: { data: { display_name: name } } });
-      if (error) throw error;
-      authMsg.style.color = 'var(--accent)';
-      authMsg.textContent = 'Аккаунт создан. Если включено подтверждение — проверьте почту и войдите.';
-      setAuthMode('login');
-    } else {
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-    }
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
   } catch (err) {
     authMsg.style.color = 'var(--danger)';
     authMsg.textContent = err.message || String(err);
@@ -88,7 +103,10 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
-$('#btn-logout').addEventListener('click', () => sb.auth.signOut());
+$('#btn-logout').addEventListener('click', () => {
+  try { localStorage.removeItem('family_member'); } catch (e) {}
+  sb.auth.signOut();
+});
 
 // ---------- lifecycle ----------
 async function start(session) {
@@ -114,6 +132,12 @@ function stop() {
   appView.classList.remove('chat-open');
   appView.classList.add('hidden');
   authView.classList.remove('hidden');
+  hasMore = false;
+  authForm.classList.add('hidden');
+  const pc = $('#pick-card'); if (pc) pc.classList.remove('hidden');
+  const em = $('#email'); if (em) em.value = '';
+  const pw = $('#password'); if (pw) pw.value = '';
+  authMsg.textContent = '';
 }
 
 // ---------- profiles ----------
@@ -177,10 +201,11 @@ async function openChat(chat) {
   const { data, error } = await sb.from('messages')
     .select('id,chat_id,sender_id,kind,body,attachment_path,attachment_meta,created_at')
     .eq('chat_id', chat.id)
-    .order('created_at')
-    .limit(300);
+    .order('created_at', { ascending: false })
+    .limit(PAGE);
   if (error) console.warn(error);
-  messagesCache = data || [];
+  messagesCache = (data || []).slice().reverse();
+  hasMore = (data || []).length === PAGE;
   renderMessages();
 
   document.querySelectorAll('.chat-item').forEach((el) => el.classList.remove('active'));
@@ -232,9 +257,37 @@ function hideTyping() {
   if (typingEl) { typingEl.remove(); typingEl = null; }
 }
 
+function loadMoreBtn() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'load-more';
+  b.textContent = '↑ Показать более раннее';
+  b.addEventListener('click', loadEarlier);
+  return b;
+}
+
+async function loadEarlier() {
+  if (!currentChat || !messagesCache.length) return;
+  const oldest = messagesCache[0].created_at;
+  const { data, error } = await sb.from('messages')
+    .select('id,chat_id,sender_id,kind,body,attachment_path,attachment_meta,created_at')
+    .eq('chat_id', currentChat.id)
+    .lt('created_at', oldest)
+    .order('created_at', { ascending: false })
+    .limit(PAGE_MORE);
+  if (error) { console.warn(error); return; }
+  const older = (data || []).slice().reverse();
+  hasMore = (data || []).length === PAGE_MORE;
+  const prevH = messagesEl.scrollHeight, prevTop = messagesEl.scrollTop;
+  messagesCache = older.concat(messagesCache);
+  renderMessages();
+  messagesEl.scrollTop = prevTop + (messagesEl.scrollHeight - prevH);
+}
+
 function renderMessages() {
   messagesEl.innerHTML = '';
   typingEl = null;
+  if (hasMore) messagesEl.appendChild(loadMoreBtn());
   for (const m of messagesCache) messagesEl.appendChild(bubbleEl(m));
   const last = messagesCache[messagesCache.length - 1];
   if (last && last.sender_id === me.id) showTyping();
@@ -326,7 +379,7 @@ if ('serviceWorker' in navigator) {
 
 // ---------- boot ----------
 (async () => {
-  setAuthMode('login');
+  renderWho();
   const { data } = await sb.auth.getSession();
   if (data.session) await start(data.session);
   sb.auth.onAuthStateChange((_e, session) => {

@@ -16,18 +16,23 @@
 </head>
 <body>
 
-  <!-- Экран входа -->
+  <!-- Экран выбора пользователя (пароли не нужны) -->
   <div id="auth-view" class="auth">
-    <form id="auth-form" class="card">
+    <div class="card" id="pick-card">
       <h1>Мой ИИ</h1>
-      <p class="muted" id="auth-sub">Личный ИИ-помощник</p>
+      <p class="muted" id="auth-sub">Кто вы? Нажмите своё имя — пароль не нужен.</p>
+      <div id="who-list" class="who-list"></div>
+      <button id="btn-manual" class="link" type="button">Войти по почте и паролю</button>
+    </div>
+    <form id="auth-form" class="card hidden">
+      <h1>Мой ИИ</h1>
+      <p class="muted">Вход по почте</p>
       <input id="email" type="email" placeholder="Почта" autocomplete="email" required>
       <input id="password" type="password" placeholder="Пароль" autocomplete="current-password" required>
-      <input id="displayName" type="text" placeholder="Ваше имя (для регистрации)" class="hidden">
       <button id="btn-submit" class="primary" type="submit">Войти</button>
-      <button id="btn-toggle" class="link" type="button">Зарегистрироваться</button>
-      <div id="auth-msg" class="msg"></div>
+      <button id="btn-pick" class="link" type="button">← Выбрать пользователя</button>
     </form>
+    <div id="auth-msg" class="msg"></div>
   </div>
 
   <!-- Приложение -->
@@ -35,7 +40,7 @@
     <aside class="sidebar">
       <div class="side-head">
         <span id="me-name">…</span>
-        <button id="btn-logout" class="link small" type="button">Выйти</button>
+        <button id="btn-logout" class="link small" type="button">Сменить</button>
       </div>
       <div id="chat-list" class="chat-list"></div>
       <button id="btn-new-chat" class="link side-new" type="button">+ Новый диалог</button>
