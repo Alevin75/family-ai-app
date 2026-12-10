@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=6';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=7';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -94,6 +94,16 @@ function isNetErr(err) {
   if (err.name === 'AbortError' || err.name === 'TypeError') return true;
   const m = String((err && (err.message || err.error_description)) || err);
   return /fetch|network|networkerror|timeout|timed out|aborted|failed to load|load failed|err_|превышено/i.test(m);
+}
+
+// Для записи (отправка сообщения, создание диалога, загрузка файла) повторы
+// опасны — можно задвоить. Но таймаут обязателен, иначе кнопка «зависнет».
+async function guard(promise, ms, what) {
+  try {
+    return await withTimeout(Promise.resolve(promise), ms, what);
+  } catch (e) {
+    return { data: null, error: e };
+  }
 }
 
 async function q(fn, tries = 3) {
@@ -295,10 +305,17 @@ async function createChat() {
   if (!me) return;
   const title = (newChatTitle.value.trim() || 'Новый диалог').slice(0, 60);
   closeNewChat();
-  const { data, error } = await sb.from('chats').insert({ kind: 'ai', title, created_by: me.id }).select().single();
-  if (error) { alert('Не удалось создать диалог: ' + error.message); return; }
-  const { error: e2 } = await sb.from('chat_members').insert({ chat_id: data.id, user_id: me.id });
-  if (e2) { alert('Ошибка: ' + e2.message); return; }
+  const res = await guard(
+    sb.from('chats').insert({ kind: 'ai', title, created_by: me.id }).select().single(),
+    30000, 'Создание диалога не завершилось: нет ответа сервера'
+  );
+  if (res.error) { alert('Не удалось создать диалог: ' + (res.error.message || res.error) + '. Проверьте связь и попробуйте ещё раз.'); return; }
+  const data = res.data;
+  const res2 = await guard(
+    sb.from('chat_members').insert({ chat_id: data.id, user_id: me.id }),
+    30000, 'Создание диалога не завершилось: нет ответа сервера'
+  );
+  if (res2.error) { alert('Ошибка: ' + (res2.error.message || res2.error)); return; }
   currentChat = data;          // чтобы loadChats не открыл другой диалог
   await loadChats();
   openChat(data);
@@ -436,8 +453,11 @@ composer.addEventListener('submit', async (e) => {
   const body = msgInput.value.trim();
   if (!body || !currentChat) return;
   msgInput.value = '';
-  const { error } = await sb.from('messages').insert({ chat_id: currentChat.id, sender_id: me.id, kind: 'text', body });
-  if (error) { alert('Ошибка: ' + error.message); msgInput.value = body; }
+  const { error } = await guard(
+    sb.from('messages').insert({ chat_id: currentChat.id, sender_id: me.id, kind: 'text', body }),
+    30000, 'Отправка не завершилась: нет ответа сервера'
+  );
+  if (error) { alert('Не удалось отправить: ' + (error.message || error) + '. Проверьте связь и попробуйте ещё раз.'); msgInput.value = body; }
   else { showTyping(); }
 });
 
@@ -456,16 +476,22 @@ async function sendAttachment(file) {
   try {
     const ext = ((file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')) || 'bin';
     const path = me.id + '/' + currentChat.id + '/' + uuid() + '.' + ext;
-    const { error: upErr } = await sb.storage.from(MEDIA_BUCKET).upload(path, file, {
-      contentType: file.type || 'application/octet-stream', upsert: false,
-    });
-    if (upErr) throw upErr;
+    const up = await guard(
+      sb.storage.from(MEDIA_BUCKET).upload(path, file, {
+        contentType: file.type || 'application/octet-stream', upsert: false,
+      }),
+      120000, 'Загрузка файла не завершилась: нет ответа сервера'
+    );
+    if (up.error) throw up.error;
     const kind = (file.type || '').startsWith('image/') ? 'image' : 'file';
-    const { error } = await sb.from('messages').insert({
-      chat_id: currentChat.id, sender_id: me.id, kind, body: '',
-      attachment_path: path,
-      attachment_meta: { name: file.name, size: file.size, type: file.type || '' },
-    });
+    const { error } = await guard(
+      sb.from('messages').insert({
+        chat_id: currentChat.id, sender_id: me.id, kind, body: '',
+        attachment_path: path,
+        attachment_meta: { name: file.name, size: file.size, type: file.type || '' },
+      }),
+      30000, 'Отправка не завершилась: нет ответа сервера'
+    );
     if (error) throw error;
     showTyping();
   } catch (err) {
