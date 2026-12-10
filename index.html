@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Мой ИИ</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Мой ИИ">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Экран входа -->
+  <div id="auth-view" class="auth">
+    <form id="auth-form" class="card">
+      <h1>Мой ИИ</h1>
+      <p class="muted" id="auth-sub">Личный ИИ-помощник</p>
+      <input id="email" type="email" placeholder="Почта" autocomplete="email" required>
+      <input id="password" type="password" placeholder="Пароль" autocomplete="current-password" required>
+      <input id="displayName" type="text" placeholder="Ваше имя (для регистрации)" class="hidden">
+      <button id="btn-submit" class="primary" type="submit">Войти</button>
+      <button id="btn-toggle" class="link" type="button">Зарегистрироваться</button>
+      <div id="auth-msg" class="msg"></div>
+    </form>
+  </div>
+
+  <!-- Приложение -->
+  <div id="app-view" class="app hidden">
+    <aside class="sidebar">
+      <div class="side-head">
+        <span id="me-name">…</span>
+        <button id="btn-logout" class="link small" type="button">Выйти</button>
+      </div>
+      <div id="chat-list" class="chat-list"></div>
+      <button id="btn-new-chat" class="link side-new" type="button">+ Новый диалог</button>
+    </aside>
+
+    <main class="main">
+      <header class="chat-head">
+        <button id="btn-back" class="link small back" type="button">←</button>
+        <span id="chat-title">Мой ИИ</span>
+      </header>
+      <div id="messages" class="messages"></div>
+      <form id="composer" class="composer">
+        <button id="btn-attach" class="icon" type="button" title="Прикрепить фото или файл" disabled>📎</button>
+        <button id="btn-mic" class="icon" type="button" title="Говорить" disabled>🎤</button>
+        <input id="file-input" type="file" accept="image/*,application/pdf,.doc,.docx,.txt,.csv,.xls,.xlsx" hidden>
+        <input id="msg-input" type="text" placeholder="Напишите ИИ…" autocomplete="off" disabled>
+        <button class="primary" type="submit" disabled id="btn-send">→</button>
+      </form>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
