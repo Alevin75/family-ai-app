@@ -173,7 +173,19 @@ button { font: inherit; cursor: pointer; }
 .chat-item.active { background: var(--panel-2); border-left: 3px solid var(--accent); }
 .chat-item .t { font-weight: 500; }
 .chat-item .p { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
-.side-new { margin: 12px 18px calc(16px + env(safe-area-inset-bottom)); text-align: left; }
+.new-chat-btn {
+  margin: 12px 18px calc(16px + env(safe-area-inset-bottom));
+  background: var(--accent);
+  color: #fbfaf7;
+  border: 0;
+  border-radius: 999px;
+  padding: 13px 18px;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.new-chat-btn:active { background: var(--accent-2); }
 
 .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
 .chat-head {
@@ -192,6 +204,20 @@ button { font: inherit; cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .chat-head .back { display: none; font-size: 20px; color: var(--accent); }
+.chat-head .new-btn {
+  flex: 0 0 auto;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fbfaf7;
+  border: 0;
+  font-size: 24px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.chat-head .new-btn:active { background: var(--accent-2); }
 
 .messages {
   flex: 1;
@@ -286,6 +312,40 @@ button { font: inherit; cursor: pointer; }
 }
 @keyframes recpulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
 
+/* ---------- Окно создания диалога ---------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 18, 14, .45);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 50;
+}
+.modal-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 24px 60px -30px rgba(16, 18, 14, .5);
+}
+.modal-card h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 28px; line-height: 1.05; }
+.modal-card input {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 13px 18px;
+  font-size: 16px;
+  color: var(--text);
+}
+.modal-card input:focus { outline: none; border-color: var(--accent); background: #fff; }
+.modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+
 /* ---------- Мобильные ---------- */
 @media (max-width: 720px) {
   .app { grid-template-columns: 1fr; }
@@ -300,5 +360,5 @@ button { font: inherit; cursor: pointer; }
 }
 
 @media (display-mode: standalone) {
-  .side-new { margin-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .new-chat-btn { margin-bottom: calc(10px + env(safe-area-inset-bottom)); }
 }

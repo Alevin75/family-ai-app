@@ -1,5 +1,5 @@
 /* family-ai service worker: offline app shell (network-first). */
-const CACHE = 'family-ai-v3';
+const CACHE = 'family-ai-v4';
 const SCOPE = new URL('./', self.location).pathname; // app files live under this prefix
 const SHELL = ['./index.html', './styles.css', './app.js', './config.js',
                './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.startsWith(SCOPE)) return;
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'reload' })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});

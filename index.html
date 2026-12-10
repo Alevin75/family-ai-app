@@ -43,16 +43,16 @@
     <aside class="sidebar">
       <div class="side-head">
         <span id="me-name">…</span>
-        <button id="btn-logout" class="link small" type="button">Сменить</button>
       </div>
       <div id="chat-list" class="chat-list"></div>
-      <button id="btn-new-chat" class="link side-new" type="button">+ Новый диалог</button>
+      <button id="btn-new-chat" class="new-chat-btn" type="button">+ Новый диалог</button>
     </aside>
 
     <main class="main">
       <header class="chat-head">
         <button id="btn-back" class="link small back" type="button">←</button>
         <span id="chat-title">Мой ИИ</span>
+        <button id="btn-new-chat-2" class="new-btn" type="button" title="Новый диалог" aria-label="Новый диалог">+</button>
       </header>
       <div id="messages" class="messages"></div>
       <form id="composer" class="composer">
@@ -63,6 +63,19 @@
         <button class="primary" type="submit" disabled id="btn-send">→</button>
       </form>
     </main>
+  </div>
+
+  <!-- Окно создания диалога -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Новый диалог</h2>
+      <p class="muted">О чём будем говорить?</p>
+      <input id="new-chat-title" type="text" placeholder="Например: Отпуск 2026" maxlength="60">
+      <div class="modal-actions">
+        <button id="btn-cancel" class="link" type="button">Отмена</button>
+        <button id="btn-create" class="primary" type="button">Создать</button>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="app.js"></script>

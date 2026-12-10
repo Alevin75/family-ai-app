@@ -103,10 +103,23 @@ authForm.addEventListener('submit', async (e) => {
   }
 });
 
-$('#btn-logout').addEventListener('click', () => {
-  try { localStorage.removeItem('family_member'); } catch (e) {}
-  sb.auth.signOut();
-});
+// Смены пользователя в интерфейсе нет: вошёл — и всё. На случай сломанной
+// сессии выход спрятан в долгом нажатии на своё имя.
+let lpTimer = null;
+function startLp() {
+  lpTimer = setTimeout(() => {
+    lpTimer = null;
+    if (confirm('Выйти из аккаунта?')) {
+      try { localStorage.removeItem('family_member'); } catch (e) {}
+      sb.auth.signOut();
+    }
+  }, 900);
+}
+function cancelLp() { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } }
+meNameEl.addEventListener('pointerdown', startLp);
+meNameEl.addEventListener('pointerup', cancelLp);
+meNameEl.addEventListener('pointerleave', cancelLp);
+meNameEl.addEventListener('pointercancel', cancelLp);
 
 // ---------- lifecycle ----------
 async function start(session) {
@@ -135,6 +148,7 @@ function stop() {
   hasMore = false;
   authForm.classList.add('hidden');
   const pc = $('#pick-card'); if (pc) pc.classList.remove('hidden');
+  const md = $('#modal'); if (md) md.classList.add('hidden');
   const em = $('#email'); if (em) em.value = '';
   const pw = $('#password'); if (pw) pw.value = '';
   authMsg.textContent = '';
@@ -174,18 +188,43 @@ async function loadChats() {
     div.addEventListener('click', () => openChat(c));
     chatListEl.appendChild(div);
   }
-  if (!currentChat && data.length) openChat(data[0]);
+  // На телефоне сначала показываем список диалогов, чтобы было видно,
+  // где начать новый; на широком экране можно сразу открыть первый.
+  const wide = window.matchMedia('(min-width: 721px)').matches;
+  if (!currentChat && data.length && wide) openChat(data[0]);
 }
 
-$('#btn-new-chat').addEventListener('click', async () => {
-  const title = prompt('Название диалога:');
-  if (!title) return;
+// ---------- новый диалог ----------
+const modal = $('#modal');
+const newChatTitle = $('#new-chat-title');
+
+function openNewChat() {
+  if (!me) return;
+  newChatTitle.value = '';
+  modal.classList.remove('hidden');
+  setTimeout(() => { try { newChatTitle.focus(); } catch (e) {} }, 60);
+}
+function closeNewChat() { modal.classList.add('hidden'); }
+
+async function createChat() {
+  if (!me) return;
+  const title = (newChatTitle.value.trim() || 'Новый диалог').slice(0, 60);
+  closeNewChat();
   const { data, error } = await sb.from('chats').insert({ kind: 'ai', title, created_by: me.id }).select().single();
-  if (error) { alert('Ошибка: ' + error.message); return; }
-  await sb.from('chat_members').insert({ chat_id: data.id, user_id: me.id });
+  if (error) { alert('Не удалось создать диалог: ' + error.message); return; }
+  const { error: e2 } = await sb.from('chat_members').insert({ chat_id: data.id, user_id: me.id });
+  if (e2) { alert('Ошибка: ' + e2.message); return; }
+  currentChat = data;          // чтобы loadChats не открыл другой диалог
   await loadChats();
   openChat(data);
-});
+}
+
+$('#btn-new-chat').addEventListener('click', openNewChat);
+$('#btn-new-chat-2').addEventListener('click', openNewChat);
+$('#btn-cancel').addEventListener('click', closeNewChat);
+$('#btn-create').addEventListener('click', createChat);
+newChatTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createChat(); } });
+modal.addEventListener('click', (e) => { if (e.target === modal) closeNewChat(); });
 
 // ---------- messages ----------
 async function openChat(chat) {
