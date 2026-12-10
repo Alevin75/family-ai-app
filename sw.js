@@ -1,5 +1,5 @@
 /* family-ai service worker: offline app shell (network-first). */
-const CACHE = 'family-ai-v2';
+const CACHE = 'family-ai-v3';
 const SCOPE = new URL('./', self.location).pathname; // app files live under this prefix
 const SHELL = ['./index.html', './styles.css', './app.js', './config.js',
                './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
