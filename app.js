@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=8';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=9';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -32,6 +32,7 @@ const msgInput = $('#msg-input');
 const btnSend = $('#btn-send');
 const btnAttach = $('#btn-attach');
 const btnMic = $('#btn-mic');
+const btnVoice = $('#btn-voice');
 const fileInput = $('#file-input');
 
 let me = null;
@@ -62,6 +63,86 @@ function uuid() {
 }
 function publicUrl(path) {
   return SUPABASE_URL + '/storage/v1/object/public/' + MEDIA_BUCKET + '/' + path;
+}
+
+// ---------- Геопозиция: ИИ подтягивает погоду «здесь и сейчас» ----------
+// Координаты прикладываются к сообщению (поле geo). Разрешение спрашиваем один
+// раз, дальше телефон помнит; держим кэш, чтобы отправка не ждала GPS.
+let geoCache = null;                  // { lat, lon, acc, t }
+let geoDenied = false;                // человек запретил доступ — больше не дёргаем
+const GEO_FRESH = 10 * 60 * 1000;     // считаем координаты свежими 10 минут
+const roundGeo = (n) => Math.round(n * 10000) / 10000;
+
+function getGeo(waitMs) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation || geoDenied) { resolve(geoCache); return; }
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v || null); } };
+    const to = setTimeout(() => finish(geoCache), waitMs || 8000);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          clearTimeout(to);
+          geoCache = {
+            lat: roundGeo(pos.coords.latitude),
+            lon: roundGeo(pos.coords.longitude),
+            acc: Math.round(pos.coords.accuracy || 0),
+            t: Date.now(),
+          };
+          finish(geoCache);
+        },
+        (err) => {
+          clearTimeout(to);
+          if (err && err.code === 1) geoDenied = true;
+          finish(geoCache);
+        },
+        { enableHighAccuracy: false, timeout: Math.max(1000, (waitMs || 8000) - 500), maximumAge: GEO_FRESH }
+      );
+    } catch (e) { clearTimeout(to); finish(geoCache); }
+  });
+}
+
+function geoFresh() {
+  return geoCache && (Date.now() - geoCache.t) < GEO_FRESH ? geoCache : null;
+}
+
+// Тихое обновление координат в фоне (не задерживает отправку).
+function warmGeo() { getGeo(8000).catch(() => {}); }
+
+// Координаты для отправки: свежие из кэша, иначе короткая попытка обновить.
+async function geoForSend() {
+  const g = geoFresh();
+  if (g) { warmGeo(); return g; }
+  const now = await getGeo(3000);
+  return now || geoCache || null;
+}
+
+// ---------- Маркеры в ответах ИИ: [[route: место]] -> кнопки навигатора ----------
+function splitMarkers(body) {
+  let text = String(body || '');
+  const m = text.match(/\[\[route:\s*([^\]]{1,120})\]\]/i);
+  const route = m ? m[1].trim() : null;
+  text = text.replace(/\s*\[\[(?:route|weather):[^\]]*\]\]\s*/gi, '\n').trim();
+  return { text, route };
+}
+
+// Яндекс — приоритет (Карты/Навигатор), Google — второй, для айфонов.
+function routeButtons(dest) {
+  const q = encodeURIComponent(dest);
+  const g = geoFresh();
+  const here = g ? (g.lat + ',' + g.lon) : '';
+  const yandex = here
+    ? 'https://yandex.ru/maps/?rtext=' + here + '~' + q + '&rtt=auto'
+    : 'https://yandex.ru/maps/?text=' + q;
+  const google = here
+    ? 'https://www.google.com/maps/dir/?api=1&origin=' + here + '&destination=' + q + '&travelmode=driving'
+    : 'https://www.google.com/maps/search/?api=1&query=' + q;
+  const wrap = document.createElement('div');
+  wrap.className = 'route-btns';
+  wrap.innerHTML =
+    '<a class="route-btn" href="' + esc(yandex) + '" target="_blank" rel="noopener">Яндекс Карты</a>' +
+    '<a class="route-btn" href="' + esc(google) + '" target="_blank" rel="noopener">Google Карты</a>';
+  return wrap;
 }
 // ---------- auth: вход в один тап (без паролей) ----------
 function renderWho() {
@@ -216,6 +297,7 @@ async function start(session) {
   try { await loadProfiles(); } catch (e) { console.warn('profiles', e); }
   meNameEl.textContent = profiles[me.id] || me.email;
   try { subscribeProfiles(); } catch (e) { console.warn('realtime', e); }
+  warmGeo();   // заранее спрашиваем геопозицию: к первой отправке координаты уже будут
   try { await loadChats(); } catch (e) { console.warn('chats', e); }
 }
 
@@ -360,6 +442,7 @@ async function openChat(chat) {
       if (payload.new.sender_id === null) hideTyping();
       messagesCache.push(payload.new);
       appendMessage(payload.new);
+      if (payload.new.sender_id === null) speak(payload.new.body);   // «Федя голос» включён — читаем вслух
     })
     .subscribe();
 }
@@ -383,8 +466,10 @@ function bubbleEl(m) {
       att = '<a class="att-file" href="' + esc(u) + '" target="_blank" rel="noopener">📎 ' + esc(nm) + '</a>';
     }
   }
-  const text = m.body ? '<span class="txt">' + esc(m.body) + '</span>' : '';
+  const parts = splitMarkers(m.body);
+  const text = parts.text ? '<span class="txt">' + esc(parts.text) + '</span>' : '';
   div.innerHTML = who + att + text + '<span class="time">' + fmtTime(m.created_at) + '</span>';
+  if (isAi && parts.route) div.appendChild(routeButtons(parts.route));
   div.dataset.id = m.id;
   return div;
 }
@@ -453,8 +538,11 @@ composer.addEventListener('submit', async (e) => {
   const body = msgInput.value.trim();
   if (!body || !currentChat) return;
   msgInput.value = '';
+  const g = await geoForSend();          // где мы — чтобы ИИ знал погоду «здесь»
+  const row = { chat_id: currentChat.id, sender_id: me.id, kind: 'text', body };
+  if (g) row.geo = { lat: g.lat, lon: g.lon, acc: g.acc };
   const { error } = await guard(
-    sb.from('messages').insert({ chat_id: currentChat.id, sender_id: me.id, kind: 'text', body }),
+    sb.from('messages').insert(row),
     30000, 'Отправка не завершилась: нет ответа сервера'
   );
   if (error) { alert('Не удалось отправить: ' + (error.message || error) + '. Проверьте связь и попробуйте ещё раз.'); msgInput.value = body; }
@@ -527,6 +615,59 @@ else {
 }
 
 $('#btn-back').addEventListener('click', () => appView.classList.remove('chat-open'));
+
+// ---------- Голос ИИ («Федя голос») ----------
+// Кнопка-переключатель: нажали — ИИ читает ответы вслух, пока не нажмёшь ещё раз.
+// Озвучка бесплатная, работает на самом телефоне (Web Speech Synthesis).
+const synth = window.speechSynthesis;
+let voiceOn = false;
+let ruVoice = null;
+
+function pickRuVoice() {
+  if (!synth) return;
+  const vs = synth.getVoices() || [];
+  ruVoice = vs.find((v) => /^ru/i.test(v.lang)) || null;
+}
+function updateVoiceBtn() {
+  if (!btnVoice) return;
+  btnVoice.classList.toggle('on', voiceOn);
+  btnVoice.textContent = voiceOn ? '🔊 Голос вкл' : '🔈 Голос';
+  btnVoice.title = voiceOn ? 'ИИ говорит. Нажмите, чтобы выключить' : 'Читать ответы ИИ вслух';
+}
+function stripForSpeech(text) {
+  return String(text || '')
+    .replace(/\[\[[^\]]*\]\]/g, ' ')
+    .replace(/[*_`#>~]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function speak(text) {
+  if (!synth || !voiceOn) return;
+  const clean = stripForSpeech(text);
+  if (!clean) return;
+  try { synth.cancel(); } catch (e) {}
+  const u = new SpeechSynthesisUtterance(clean.slice(0, 1500));
+  u.lang = 'ru-RU';
+  if (ruVoice) u.voice = ruVoice;
+  u.rate = 1; u.pitch = 1;
+  try { synth.speak(u); } catch (e) { console.warn('speech', e); }
+}
+if (synth && btnVoice) {
+  pickRuVoice();
+  synth.onvoiceschanged = pickRuVoice;
+  btnVoice.addEventListener('click', () => {
+    voiceOn = !voiceOn;
+    updateVoiceBtn();
+    if (!voiceOn) { try { synth.cancel(); } catch (e) {} }
+    else {
+      const last = messagesCache.slice().reverse().find((m) => m.sender_id === null && m.body);
+      if (last) speak(last.body);
+    }
+  });
+  updateVoiceBtn();
+} else if (btnVoice) {
+  btnVoice.style.display = 'none';   // телефон не умеет озвучку — прячем кнопку
+}
 
 // ---------- PWA ----------
 if ('serviceWorker' in navigator) {
