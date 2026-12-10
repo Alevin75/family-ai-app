@@ -296,6 +296,13 @@ button { font: inherit; cursor: pointer; }
   text-decoration: none;
 }
 .route-btn:active { background: var(--accent); color: #fbfaf7; }
+/* Яндекс — всегда первая кнопка и заметнее: он приоритетный на всех телефонах */
+.route-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fbfaf7;
+}
+.route-btn.primary:active { background: var(--accent-2); border-color: var(--accent-2); }
 
 .typing { display: flex; gap: 4px; align-items: center; padding: 14px; }
 .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); display: inline-block; animation: blink 1.2s infinite; }

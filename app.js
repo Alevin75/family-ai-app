@@ -1,5 +1,5 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=9';
+﻿import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, MEMBERS } from './config.js?v=10';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
@@ -139,9 +139,12 @@ function routeButtons(dest) {
     : 'https://www.google.com/maps/search/?api=1&query=' + q;
   const wrap = document.createElement('div');
   wrap.className = 'route-btns';
+  // Яндекс — первый на любом телефоне (и на айфоне тоже): если приложение
+  // установлено, система откроет Яндекс Карты или Яндекс Навигатор.
+  // Google — просто запасной вариант, для всех, не только для айфонов.
   wrap.innerHTML =
-    '<a class="route-btn" href="' + esc(yandex) + '" target="_blank" rel="noopener">Яндекс Карты</a>' +
-    '<a class="route-btn" href="' + esc(google) + '" target="_blank" rel="noopener">Google Карты</a>';
+    '<a class="route-btn primary" href="' + esc(yandex) + '" target="_blank" rel="noopener" title="Открыть в Яндекс Картах или Яндекс Навигаторе">Яндекс</a>' +
+    '<a class="route-btn" href="' + esc(google) + '" target="_blank" rel="noopener" title="Открыть в Google Картах (запасной вариант)">Google</a>';
   return wrap;
 }
 // ---------- auth: вход в один тап (без паролей) ----------
